@@ -28,7 +28,7 @@ DATASETS = {
 }
 MYELOID = ("macrophage", "microglial cell", "monocyte", "dendritic cell", "myeloid",
            "mononuclear phagocyte", "neutrophil", "conventional dendritic cell")
-OBS = ["dataset_id", "donor_id", "cell_type", "disease", "assay", "tissue", "is_primary_data", "raw_sum"]  # raw_sum = UMI depth (skeptic: depth confound)
+OBS = ["observation_joinid", "dataset_id", "donor_id", "cell_type", "disease", "assay", "tissue", "is_primary_data", "raw_sum"]  # raw_sum = UMI depth (skeptic: depth confound)
 
 def fetch(census, dsid, name):
     """One dataset at a time (Core GBmap alone peaked at 10.7 GB RSS in a single query)."""
@@ -46,7 +46,7 @@ def fetch(census, dsid, name):
             rows.append((*key, g, len(idx), 100 * pos.mean(), col[pos].mean() if pos.any() else 0.0))
     # per-cell myeloid table (obs + 14 genes) for depth-confound and CD163+ checks
     m = obs.cell_type.astype(str).str.contains("|".join(MYELOID), case=False).values
-    cells = obs.loc[m, ["dataset", "donor_id", "cell_type", "assay", "is_primary_data", "raw_sum"]].copy()
+    cells = obs.loc[m, ["observation_joinid", "dataset", "donor_id", "cell_type", "assay", "is_primary_data", "raw_sum"]].copy()
     cells[genes] = X.tocsr()[np.where(m)[0]].toarray()
     print(f"{name}: {len(obs):,} cells, {m.sum():,} myeloid", flush=True)
     return rows, cells

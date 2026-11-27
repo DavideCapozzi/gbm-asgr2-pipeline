@@ -6,7 +6,7 @@ Rank: ... pilot_checks.py --rank results/pilot/myeloid_cells_<tag>.tsv.gz [--gen
 """
 import sys, re
 import pandas as pd
-OBSC = ["dataset", "donor_id", "cell_type", "assay", "is_primary_data", "raw_sum"]
+OBSC = ["observation_joinid", "dataset", "donor_id", "cell_type", "assay", "is_primary_data", "raw_sum"]
 MAC, MIC = "macrophage", "microglial cell"
 
 def rank(f, asked=None):

@@ -1,0 +1,16 @@
+# Lectin panel, session 5 (2026-11-27). <=15 genes. Columns: symbol  # family, reason
+ASGR2    # C-type, hub Pace 2026 (E3), always in
+CLEC10A  # C-type, MGL, Pace Table S1 + CD301 ADT (E12), always in
+ASGR1    # C-type, ASGPR partner of ASGR2, always in
+SIGLEC9  # Siglec, positive control (E20, E22), Pace S1
+CLEC12A  # C-type, positive control BMD-TAM marker (E14), hub, CD371 ADT
+SIGLEC7  # Siglec, hub Pace 2026 (E3), MDSC (E22)
+SIGLEC10 # Siglec, hub Pace 2026 (E3), glioma-myeloid prior 3
+CD33     # Siglec-3, Pace S1, highest glioma-myeloid prior (6)
+SIGLEC1  # Siglec, CD169 ADT (E12)
+CLEC7A   # C-type, Dectin-1, hub Pace 2026 (E3), sc prior 2
+CLEC4A   # C-type, DCIR, hub Pace 2026 (E3)
+CLEC5A   # C-type, Pace S1, glioma-myeloid prior 2
+CD209    # C-type, DC-SIGN, Pace S1 + CD209 ADT (E12)
+MRC1     # C-type, CD206 ADT (E12); also lineage-type marker (stop-gate reference)
+LGALS3   # galectin, Pace S1 + Mac2 ADT (E12)
