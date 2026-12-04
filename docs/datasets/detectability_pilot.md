@@ -18,7 +18,7 @@ Status 2026-11-27 session 4 (laptop): **MEASURED on Core GBmap** (Census `2025-1
 - Census `cell_type` is the CL term only (macrophage / microglial cell / monocyte / dendritic cell); GBmap's finer labels (Mo-TAM vs Mg-TAM) are not Census columns → BMD vs MG = CL macrophage vs microglial cell, checked with sanity markers.
 - Sanity checks (session-3 prompt): SIGLEC9 and CLEC12A higher in macrophage than microglia (E14, E20); TMEM119/P2RY12 higher in microglia. If they fail, annotation is not trusted.
 - Skeptic point: % > 0 tracks UMI depth; compare BMD vs MG also after depth matching (needs `nCount` → add `raw_sum` to obs columns).
-- GBmap pools many studies: source study is not a Census column; donor_id prefix may identify it `[UNVERIFIED]`.
+- GBmap pools many studies: source study is not a Census column, but the h5ad obs has `author` (remote read, `scripts/pilot/core_overlap.py`).
 
 | dataset | cell type | n cells | donors ≥ 50 cells | ASGR2 % > 0 | CLEC10A % > 0 | SIGLEC9 | CLEC12A | TMEM119 |
 |---|---|---|---|---|---|---|---|---|
@@ -36,4 +36,4 @@ Source: `results/pilot/myeloid_cells_c888b684.tsv.gz` + `scripts/pilot/pilot_che
 - **ADR CLEC10A requirement met:** 25/55 donors have ≥ 2% CLEC10A+ among CD163+ macrophages; median 1.5%. CLEC10A is mainly DC (35.7%) and monocytes (15.5%), consistent with E13 (cDC2).
 - **Depth confound (skeptic):** ASGR2 % macrophage vs microglia by UMI tercile: low 0.7 vs 0.5, mid 2.5 vs 1.1, high 5.7 vs 3.6 → the gap persists within terciles (not explained by depth), but detection is depth-limited (< 1% in the low tercile). Median UMI 6,690 vs 5,008.
 - **Stop rule not hit** (max 9.9% in a myeloid type, 3.3% in macrophages).
-- **Overlap:** Core donor-id prefixes include `R` (28,857 cells) and `ND` (22,375) = GSE163120 naming (R1–5, ND1–8) → GSE163120 RNA is likely already inside Core GBmap `[prefix match, UNVERIFIED]`; also `MGH` (Neftel), `BT`, `SF`, `G`, `SM`.
+- **Overlap:** Core donor-id prefixes include `R` (28,857 cells) and `ND` (22,375) = GSE163120 naming (R1–5, ND1–8) → GSE163120 RNA is inside Core GBmap (`R1–R5`, `ND1–ND8` all `author = Pombo2021`, VERIFIED 2026-12-04, `scripts/pilot/core_overlap.py`). Core has 16 source studies (`results/pilot/core_datasets.tsv`); **Xie 2021 (GSE162631) and Abdelfattah 2022 (GSE182109) are not among them** → both independent of Core.
