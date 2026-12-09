@@ -1,6 +1,9 @@
 # Gate 4 runner: thin command line over gate_lib.R + gate4_rules.R. Dataset-agnostic.
 # Usage (repo root):
 #   Rscript scripts/pilot/gate4_run.R <rds> <tag> [--labels precomputed|onestep] [--patient-col patient]
+#                                     [--rules scripts/pilot/gate4_rules_v2.R]
+# v2: if the subcluster labels give no MG/BDM or < 5 evaluable patients in a stratum and FALLBACK_CELL_LEVEL is
+#   TRUE, the cell-level call decides there (S2 then reports the subcluster labels); S4 drops S4_EXCLUDE_PATIENTS.
 # Input RDS meta: <patient-col>, nCount_RNA; with precomputed also gate_label (MG/BDM/Mono/cDC2/mixed)
 #   and optionally score_MG, score_BDM (for S2) and stratum (ndGBM/rGBM; absent -> one stratum "all").
 #   With onestep, labels are made here as in Gate 3 R (whole object, seurat_clusters).
@@ -11,13 +14,17 @@ suppressPackageStartupMessages({
   library(Seurat)
   library(Matrix)
 })
-source("scripts/pilot/gate4_rules.R")
+args <- commandArgs(trailingOnly = TRUE)
+RULES <- if (is.na(match("--rules", args))) "scripts/pilot/gate4_rules_v2.R" else args[match("--rules", args) + 1]
+source(RULES)
 source("scripts/pilot/gate_lib.R")
-PREREG <- "docs/preregistration/gate4_gse182109.md"
-RULES <- "scripts/pilot/gate4_rules.R"
+PREREG <- if (exists("PREREG_FILES")) PREREG_FILES else "docs/preregistration/gate4_gse182109.md"
+if (!exists("LABEL_RULE")) LABEL_RULE <- "top_margin"
+if (!exists("CANDIDATE_MIN")) CANDIDATE_MIN <- 0
+if (!exists("FALLBACK_CELL_LEVEL")) FALLBACK_CELL_LEVEL <- FALSE
+if (!exists("S4_EXCLUDE_PATIENTS")) S4_EXCLUDE_PATIENTS <- character(0)
 OUT <- "results/pilot"
 
-args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 2) stop("usage: gate4_run.R <rds> <tag> [--labels precomputed|onestep] [--patient-col col]")
 opt <- function(name, default) {
   i <- match(name, args)
@@ -53,9 +60,13 @@ git <- function(...) tryCatch(system2("git", c(...), stdout = TRUE, stderr = FAL
 if (MECH) cat("*** MECHANICAL RUN: numbers below do not count and must not be read as results ***\n")
 cat(sprintf("=== GATE 4 run | tag %s | %s ===\n", TAG, format(Sys.time(), "%Y-%m-%d %H:%M:%S")))
 cat("git HEAD          :", git("rev-parse", "HEAD"), "\n")
-cat("prereg commit     :", git("log", "-1", shQuote("--format=%H %ci"), "--", PREREG), "\n")
-cat("prereg local edits:", if (system2("git", c("diff", "--quiet", "HEAD", "--", PREREG)) == 0) "none" else "YES", "\n")
-cat("md5 gate4_rules.R :", unname(tools::md5sum(RULES)), "\n")
+for (f in PREREG) {
+  cm <- git("log", "-1", shQuote("--format=%H %ci"), "--", f)
+  cat("prereg            :", f, "| commit:", if (is.na(cm)) "NOT COMMITTED" else cm,
+      "| local edits:", if (system2("git", c("diff", "--quiet", "HEAD", "--", f)) == 0) "none" else "YES", "\n")
+}
+cat("rules             :", RULES, "| md5:", unname(tools::md5sum(RULES)), "| label rule:", LABEL_RULE,
+    "| fallback:", FALLBACK_CELL_LEVEL, "\n")
 cat("input             :", normalizePath(RDS), "\n")
 cat("labels            :", LABELS, "| patient column:", PCOL, "\n")
 cat("R                 :", R.version.string, "\n")
@@ -82,7 +93,7 @@ if (LABELS == "onestep") {
   cl <- obj$seurat_clusters
   ptprc <- as.numeric(LayerData(obj, assay = "RNA", layer = "counts")["PTPRC", ] > 0)
   mt <- myeloid_clusters(sc$Myeloid, ptprc, cl, MYELOID_MIN_PTPRC_FRAC, MYELOID_MIN_SCORE)
-  lt <- label_clusters(sc, cl, TYPES, LABEL_MARGIN)
+  lt <- label_by_rule(LABEL_RULE, sc, cl, TYPES, LABEL_MARGIN, CANDIDATE_MIN)
   lt$label <- label_onestep(mt, lt)
   tab <- cbind(mt[, c("cluster", "n_cells", "pct_PTPRC", "Myeloid", "myeloid")], lt[, c(TYPES, "margin", "label")])
   cat("\n[LABELS] one-step cluster labels\n")
@@ -124,8 +135,17 @@ run_stratum <- function(s) {
   det <- as.matrix(t(cnt[GENES, i, drop = FALSE] > 0))
   cat(sprintf("\n################ STRATUM %s%s ################\n", s,
               if (s %in% c(PRIMARY_STRATUM, "all")) " (primary, decides)" else " (reported only)"))
+  l_sub <- l
+  l_cell <- if (is.null(score_mg)) NULL else cell_level_labels(l_sub, score_mg[i], score_bdm[i], TYPES, LABEL_MARGIN)
+  sub_ok <- all(c("BDM", "MG") %in% l_sub) && length(evaluable_patients(l_sub, p, MIN_GROUP_CELLS)) >= A_MIN_PATIENTS
+  used <- "subcluster"
+  if (!sub_ok && FALLBACK_CELL_LEVEL && !is.null(l_cell)) {
+    l <- l_cell
+    used <- "cell-level (fallback, v2 row 2)"
+  }
+  cat("labelling that decides in this stratum:", used, "\n")
 
-  pc <- patient_counts(l, p, c(TYPES, "mixed"))
+  pc <- patient_counts(l, p, c(TYPES, setdiff(sort(unique(l)), TYPES)))
   ev <- evaluable_patients(l, p, MIN_GROUP_CELLS)
   pc$evaluable <- pc$patient %in% ev
   pc$reason <- ifelse(pc$evaluable, "", paste0(ifelse(pc$n_BDM < MIN_GROUP_CELLS, "BDM<50 ", ""),
@@ -164,7 +184,7 @@ run_stratum <- function(s) {
               B_MIN_MODULE_PASS, if (B$pass) "PASS" else "FAIL"))
 
   # Part C: matched background
-  m <- i[!is.na(l) & l != "non-myeloid"]
+  m <- i[!is.na(l_sub) & l_sub != "non-myeloid"]
   x <- cnt[, m, drop = FALSE]
   det_frac <- Matrix::rowSums(x > 0) / ncol(x)
   rm(x)
@@ -219,15 +239,19 @@ run_stratum <- function(s) {
 
   # Sensitivity labellings
   sens <- list()
-  l1 <- merge_labels(l, "Mono", "BDM")
-  sens$S1 <- list(lab = l1)
-  if (!is.null(score_mg)) sens$S2 <- list(lab = cell_level_labels(l, score_mg[i], score_bdm[i], TYPES, LABEL_MARGIN))
+  sens$S1 <- list(lab = merge_labels(l, "Mono", "BDM"), keep = TRUE)
+  if (used == "subcluster" && !is.null(l_cell)) sens$S2 <- list(lab = l_cell, keep = TRUE)
+  if (used != "subcluster") sens$S2_subcluster <- list(lab = l_sub, keep = TRUE)
+  if (length(S4_EXCLUDE_PATIENTS) && any(p %in% S4_EXCLUDE_PATIENTS))
+    sens$S4 <- list(lab = l, keep = !p %in% S4_EXCLUDE_PATIENTS)
   cat("\n[SENS] sensitivity labellings (reported, never decide)\n")
   stab <- NULL
   for (nm in names(sens)) {
-    ls <- sens[[nm]]$lab
-    evs <- evaluable_patients(ls, p, MIN_GROUP_CELLS)
-    r <- gate_ab(det, ls, p, u, evs)
+    k <- sens[[nm]]$keep
+    if (length(k) == 1) k <- rep(TRUE, length(p))
+    ls <- sens[[nm]]$lab[k]
+    evs <- evaluable_patients(ls, p[k], MIN_GROUP_CELLS)
+    r <- gate_ab(det[k, , drop = FALSE], ls, p[k], u[k], evs)
     cat(sprintf("%s: evaluable patients %d\n", nm, length(evs)))
     t_ <- merge(r$A$table[r$A$table$in_module, c("gene", "evaluable_pts", "bdm_gt_mg_pts", "needed",
                                                  "terciles_bdm_gt_mg", "pass_A", "drop")],
@@ -238,11 +262,12 @@ run_stratum <- function(s) {
     stab <- rbind(stab, cbind(labelling = nm, evaluable_patients = length(evs), t_,
                               gate_A = r$A$pass, gate_B = r$B$pass))
   }
-  if (!"S2" %in% names(sens)) cat("S2: not run (no score_MG / score_BDM in input)\n")
+  if (is.null(l_cell)) cat("S2: not run (no score_MG / score_BDM in input)\n")
+  if (!"S4" %in% names(sens)) cat("S4: not run (no S4 patients in this stratum or none listed in rules)\n")
   cat("S3: not run (no author labels in input)\n")
 
   dec <- decide(evaluable, A$pass, B$pass)
-  cat("\n[DECISION]", s, "\n")
+  cat("\n[DECISION]", s, "| decided by:", used, "\n")
   cat(sprintf("Gate A: %s (%d/3)\nGate B: %s (%d/3)\nbranch: %s\ndropped by per-gene rule: %s\n",
               if (A$pass) "PASS" else "FAIL", A$n_pass, if (B$pass) "PASS" else "FAIL", B$n_pass,
               if (evaluable) dec else decide(FALSE, FALSE, FALSE),
@@ -251,7 +276,7 @@ run_stratum <- function(s) {
   tag_s <- function(df) if (is.null(df)) NULL else cbind(stratum = s, df)
   list(samples = tag_s(pc), pct = tag_s(pct), A = tag_s(A$table), logor = tag_s(lor_df),
        B = tag_s(cbind(B$pairs, gate_B = B$pass)), Bg = tag_s(B$genes), C = tag_s(ctab), D = tag_s(dtab),
-       sens = tag_s(stab), decision = data.frame(stratum = s, evaluable = evaluable, gate_A = A$pass,
+       sens = tag_s(stab), decision = data.frame(stratum = s, labelling = used, evaluable = evaluable, gate_A = A$pass,
                                                  gate_B = B$pass, branch = dec, dropped = paste(dropped, collapse = ",")))
 }
 

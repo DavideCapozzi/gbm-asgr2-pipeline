@@ -122,4 +122,15 @@ pt <- pos_table(s1$det, s1$lab, s1$pat, c("BDM", "MG"))
 stopifnot(nrow(pt) == 12, all(pt$n_cells == 200), sum(pt$G) == sum(s1$det[, "G"]))
 ok("(extra) decide(), myeloid_clusters(), cell_level_labels(), merge_labels(), pos_table()")
 
+# v2 row 1: only positive scores compete; all-negative -> unassigned; close positive competitor -> mixed
+sc2 <- data.frame(MG = c(0.058, -0.28, -0.05, -0.38), BDM = c(-0.42, 0.237, -0.09, 0.083),
+                  Mono = c(-0.11, 0.171, -0.06, -0.22), cDC2 = c(-0.011, -0.012, -0.01, 0.432))
+lp <- label_clusters_pos(sc2, rep(c("0", "8", "5", "11"), each = 1), names(LABEL_SETS), LABEL_MARGIN, 0)
+stopifnot(identical(lp$label[match(c("0", "8", "5", "11"), lp$cluster)], c("MG", "mixed", "unassigned", "cDC2")),
+          identical(label_clusters(sc2, c("0", "8", "5", "11"), names(LABEL_SETS), LABEL_MARGIN)$label[1], "mixed"),
+          identical(label_by_rule("top_margin", sc2, c("0", "8", "5", "11"), names(LABEL_SETS), LABEL_MARGIN)$label,
+                    label_clusters(sc2, c("0", "8", "5", "11"), names(LABEL_SETS), LABEL_MARGIN)$label),
+          cell_level_labels("unassigned", 0.5, 0, names(LABEL_SETS), LABEL_MARGIN) == "MG")
+ok("(v2) positive candidates: MG alone -> MG; BDM vs Mono 0.066 -> mixed; all negative -> unassigned")
+
 cat(sprintf("ALL TESTS PASSED in %.1f s\n", as.numeric(difftime(Sys.time(), t0, units = "secs"))))

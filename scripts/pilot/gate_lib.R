@@ -35,6 +35,31 @@ label_clusters <- function(sc, cl, types, margin) {
   out
 }
 
+# v2 row 1: only types with mean score > min_score are candidates; label = top candidate;
+# another candidate within margin -> "mixed"; no candidate -> "unassigned"
+label_clusters_pos <- function(sc, cl, types, margin, min_score) {
+  out <- label_clusters(sc, cl, types, margin)
+  m <- as.matrix(out[, types, drop = FALSE])
+  lab <- character(nrow(m))
+  mg <- rep(NA_real_, nrow(m))
+  for (r in seq_len(nrow(m))) {
+    cand <- sort(m[r, m[r, ] > min_score], decreasing = TRUE)
+    if (!length(cand)) { lab[r] <- "unassigned"; next }
+    if (length(cand) > 1) mg[r] <- unname(cand[1] - cand[2])
+    lab[r] <- if (!is.na(mg[r]) && mg[r] < margin) "mixed" else names(cand)[1]
+  }
+  out$n_candidates <- as.integer(rowSums(m > min_score))
+  out$margin <- mg
+  out$label <- lab
+  out
+}
+
+# choose the labelling rule named in the rules file (v1 default: top score margin)
+label_by_rule <- function(rule, sc, cl, types, margin, min_score = 0) {
+  if (identical(rule, "positive_candidates")) label_clusters_pos(sc, cl, types, margin, min_score)
+  else label_clusters(sc, cl, types, margin)
+}
+
 sort_ids <- function(x) {
   num <- suppressWarnings(as.numeric(x))
   if (!anyNA(num)) x[order(num)] else sort(x)
@@ -51,7 +76,7 @@ label_onestep <- function(myel_tab, lab_tab) {
 
 # S2 (Gate 3 R sensitivity): cell-level MG/BDM call inside myeloid cells by score difference
 cell_level_labels <- function(lab, score_mg, score_bdm, types, margin) {
-  myel <- lab %in% c(types, "mixed")
+  myel <- lab %in% c(types, "mixed", "unassigned")
   dd <- score_mg - score_bdm
   keep <- setdiff(types, c("MG", "BDM"))
   ifelse(myel & dd > margin, "MG", ifelse(myel & dd < -margin, "BDM", ifelse(lab %in% keep, lab, "other")))
