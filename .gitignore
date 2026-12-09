@@ -13,3 +13,7 @@ ROADMAP_clec10a_extension.md
 # local research memory and third-party full texts
 notes/
 literature/fulltext/
+
+# private documents (never public): project PDF and any other PDF
+private/
+*.pdf
