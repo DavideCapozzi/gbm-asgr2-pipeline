@@ -142,8 +142,48 @@ if (config$format == "tpm_tsv") {
   # Seurat 5: join per-sample layers into a single counts layer before downstream operations
   gbm <- JoinLayers(gbm)
 
+} else if (config$format == "10x_flat_mtx") {
+  # GEO per-sample flat files in one directory: GSM<id>_<sample>_{barcodes.tsv,features.tsv,matrix.mtx}.gz
+  # (GSE182109). Samples can come from different Cell Ranger references, so genes are intersected by
+  # Ensembl ID before merging: a plain merge would zero-fill genes missing from a sample. Symbols come
+  # from the largest features file; a gene must be detected in >= 3 cells overall (min.cells as above).
+  if (!dir.exists(config$data_path)) stop("Data directory not found: ", config$data_path)
+  all_files <- list.files(config$data_path)
+  sample_file <- function(s, kind) {
+    f <- all_files[grepl("^GSM[0-9]+_", all_files) &
+                   sub("^GSM[0-9]+_", "", all_files) == paste0(s, "_", kind)]
+    if (length(f) != 1) stop("Expected one ", kind, " file for sample ", s, ", found ", length(f))
+    file.path(config$data_path, f)
+  }
+  feats <- lapply(setNames(config$samples, config$samples), function(s)
+    read.delim(sample_file(s, "features.tsv.gz"), header = FALSE, stringsAsFactors = FALSE))
+  common_ids <- Reduce(intersect, lapply(feats, `[[`, 1))
+  ref_feats <- feats[[which.max(sapply(feats, nrow))]]
+  id2sym <- setNames(make.unique(ref_feats[[2]]), ref_feats[[1]])
+  message(sprintf("10x_flat_mtx: %d samples; features per sample %s; %d Ensembl IDs shared by all",
+                  length(feats), paste(sort(unique(sapply(feats, nrow))), collapse = "/"), length(common_ids)))
+  rm(feats)
+
+  seurat_list <- lapply(config$samples, function(s) {
+    counts <- ReadMtx(mtx = sample_file(s, "matrix.mtx.gz"), cells = sample_file(s, "barcodes.tsv.gz"),
+                      features = sample_file(s, "features.tsv.gz"), feature.column = 1)
+    counts <- counts[common_ids, , drop = FALSE]
+    rownames(counts) <- unname(id2sym[common_ids])
+    obj <- CreateSeuratObject(counts = counts, project = config$project_name, min.cells = 0, min.features = 200)
+    obj$sample <- s
+    obj$patient <- sub(config$patient_pattern, "\\1", s)
+    obj$stratum <- sub(config$stratum_pattern, "\\1", s)
+    obj
+  })
+  gbm <- merge(seurat_list[[1]], y = seurat_list[-1],
+               add.cell.ids = config$samples, project = config$project_name)
+  rm(seurat_list)
+  gbm <- JoinLayers(gbm)
+  keep_genes <- rownames(gbm)[Matrix::rowSums(LayerData(gbm, layer = "counts") > 0) >= 3]
+  gbm <- subset(gbm, features = keep_genes)
+
 } else {
-  stop("Unknown config$format: '", config$format, "'. Expected 'tpm_tsv' or '10x_nested_zip'.")
+  stop("Unknown config$format: '", config$format, "'. Expected 'tpm_tsv', '10x_nested_zip' or '10x_flat_mtx'.")
 }
 
 # Track pre-filter cell count for QC metrics
