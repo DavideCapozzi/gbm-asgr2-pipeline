@@ -27,6 +27,7 @@ cat(sprintf("targets_atlas_state.R run %s\n", format(Sys.time())), file = LOG)
 say <- function(...) { m <- sprintf(...); cat(m, "\n"); cat(m, "\n", file = LOG, append = TRUE) }
 tsv <- function(x, f) write.table(x, file.path(OUT, f), sep = "\t", quote = FALSE, row.names = FALSE)
 t0 <- Sys.time()
+say("fix 1 (2026-12-10): B per-cohort patient counts used sapply on an empty list -> vapply; no rule changed")
 
 # ---- load ----------------------------------------------------------------------------------------------
 load_cohort <- function(ds) {
@@ -218,12 +219,12 @@ for (variant in c("primary", "S1", "S2", "S3")) for (g in TARGETS) for (cc in CO
   src <- if (variant == "S1") "S1" else "primary"
   pl <- PB[[paste(src, g, cc, sep = "|")]]
   dropped <- ""
-  if (!is.null(pl) && variant == "S2") pl <- pl[sapply(pl, function(z) z$stratum != "rGBM")]
+  if (!is.null(pl) && variant == "S2") pl <- pl[vapply(pl, function(z) z$stratum != "rGBM", logical(1))]
   if (!is.null(pl) && variant == "S3" && length(pl)) {
-    j <- which.max(sapply(pl, function(z) z$n_pos)); dropped <- names(pl)[j]; pl <- pl[-j]
+    j <- which.max(vapply(pl, function(z) z$n_pos, numeric(1))); dropped <- names(pl)[j]; pl <- pl[-j]
   }
   k <- length(pl)
-  kc <- sapply(COHORTS, function(c) sum(sapply(pl, function(z) z$cohort == c)))
+  kc <- sapply(COHORTS, function(c) sum(vapply(pl, function(z) z$cohort, character(1)) == c))
   if (k < 2) {
     b_fits[[length(b_fits) + 1]] <- data.frame(variant = variant, gene = g, comp = cc, k = k,
       k_GSE182109 = kc[[1]], k_GSE162631 = kc[[2]], status = "not fitted (< 2 patients)", n_tested = NA,
@@ -232,7 +233,7 @@ for (variant in c("primary", "S1", "S2", "S3")) for (g in TARGETS) for (cc in CO
   }
   Y <- do.call(cbind, lapply(pl, function(z) cbind(z$neg, z$pos)))
   pats <- rep(names(pl), each = 2); st <- rep(c("neg", "pos"), k)
-  coh <- rep(sapply(pl, function(z) z$cohort), each = 2)
+  coh <- rep(vapply(pl, function(z) z$cohort, character(1)), each = 2)
   Y <- Y[setdiff(rownames(Y), g), , drop = FALSE]
   fit <- fit_pseudobulk(Y, pats, st)
   dirs <- lapply(COHORTS, function(c) {
