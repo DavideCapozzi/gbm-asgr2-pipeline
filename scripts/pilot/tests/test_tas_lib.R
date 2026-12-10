@@ -43,6 +43,13 @@ stopifnot(tier_rule(11, 0.01, 1, c(0.5, 0.8), c(7, 4)) == "CONFIRMATORY",
           tier_rule(11, 0.01, 1, c(0.5, -0.8), c(7, 4)) == "EXPLORATORY",
           tier_rule(11, 0.01, 1, c(0.5, 0.8), c(10, 1)) == "EXPLORATORY",
           tier_rule(11, 0.01, 1, c(0.5, NA), c(7, 4)) == "EXPLORATORY")
+# three cohorts: direction judged on cohorts with >= 2 patients, at least two of them
+stopifnot(tier_rule(11, 0.01, 1, c(0.5, 0.8, NA), c(7, 4, 1)) == "CONFIRMATORY",
+          tier_rule(11, 0.01, 1, c(0.5, 0.8, -0.2), c(7, 4, 3)) == "EXPLORATORY",
+          tier_rule(11, 0.01, 1, c(0.5, NA, NA), c(7, 1, 0)) == "EXPLORATORY")
+# dc_threshold: per-patient 10th percentile of cDC2; < 20 cDC2 cells -> cohort-pooled percentile
+th <- dc_threshold(c(1:20, 101:105, 7, 7), c(rep("cDC2", 25), "Mono", "BDM"), c(rep("a", 20), rep("b", 5), "a", "b"))
+stopifnot(abs(th[["a"]] - quantile(1:20, 0.1)) < 1e-9, abs(th[["b"]] - quantile(c(1:20, 101:105), 0.1)) < 1e-9)
 ok("(5) tier_rule: all three conditions required")
 
 # (6) fit_pseudobulk: 6 patients, gene UP 2x in positives, NULL genes flat

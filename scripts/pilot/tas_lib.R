@@ -16,6 +16,21 @@ TAS_SETS <- list(
   HYP  = c("VEGFA", "ADM", "NDRG1", "BNIP3", "P4HA1", "ANGPTL4", "SLC2A1", "PGK1", "CA9", "ERO1A", "MXI1", "PDK1")
 )
 
+# DC3 exclusion (docs/preregistration/targets_replication_dc3.md): DC identity genes, none of them an outcome
+# (no MHC-II, CD74, CIITA, panel gene or target).
+TAS_DC_GENES <- c("FCER1A", "FLT3")
+TAS_MHC2 <- c("HLA-DRA", "HLA-DRB1", "HLA-DPA1", "HLA-DPB1", "HLA-DQA1", "HLA-DQB1")
+
+# Per patient: the 10th percentile of the DC score of that patient's cDC2 cells; patients with < min_cells cDC2
+# cells get the percentile of all cDC2 cells of the cohort. Returns a named vector (one value per patient).
+dc_threshold <- function(score, lab, pat, min_cells = 20, prob = 0.10) {
+  pooled <- unname(stats::quantile(score[lab == "cDC2"], prob))
+  sapply(split(seq_along(pat), pat), function(i) {
+    j <- i[lab[i] == "cDC2"]
+    if (length(j) >= min_cells) unname(stats::quantile(score[j], prob)) else pooled
+  })
+}
+
 # Run f() with a fixed seed and restore the caller's RNG state afterwards.
 with_seed <- function(seed, f) {
   had <- exists(".Random.seed", envir = globalenv())
@@ -95,13 +110,14 @@ dl_meta <- function(est, se) {
   c(est = m, se = s, p = 2 * stats::pnorm(-abs(m / s)), tau2 = tau2, k = k)
 }
 
-# §5 tier rule. est_c / k_c: per-cohort direction estimates and evaluable-patient counts (length 2).
+# §5 tier rule. est_c / k_c: per-cohort direction estimates and evaluable-patient counts. Direction is judged on the
+# cohorts with >= min_cohort patients, and at least two are needed (identical to v1 with two cohorts; replication v2).
 tier_rule <- function(k_pooled, q, est_pooled, est_c, k_c, min_patients = 5, alpha = 0.05, min_cohort = 2) {
   cond_i <- isTRUE(k_pooled >= min_patients)
   cond_ii <- isTRUE(q < alpha)
   s <- sign(est_pooled)
-  cond_iii <- length(est_c) >= 2 && all(k_c >= min_cohort) && all(is.finite(est_c)) &&
-    all(sign(est_c) == s) && s != 0
+  ok <- k_c >= min_cohort
+  cond_iii <- sum(ok) >= 2 && all(is.finite(est_c[ok])) && all(sign(est_c[ok]) == s) && s != 0
   if (cond_i && cond_ii && isTRUE(cond_iii)) "CONFIRMATORY" else "EXPLORATORY"
 }
 
